@@ -27,6 +27,7 @@ const Module = @import("../Module.zig");
 const Sema = @import("../Sema.zig");
 const target_util = @import("../target.zig");
 const tracy = @import("../tracy.zig");
+const guillotine = @import("../guillotine/root.zig");
 const trace = tracy.trace;
 const traceNamed = tracy.traceNamed;
 const Type = @import("../Type.zig");
@@ -630,15 +631,25 @@ pub fn updateFile(
         if (stat.size > std.math.maxInt(u32))
             return error.FileTooBig;
 
-        const source = try gpa.allocSentinel(u8, @intCast(stat.size), 0);
-        defer if (file.source == null) gpa.free(source);
+        const raw_source = try gpa.allocSentinel(u8, @intCast(stat.size), 0);
+        var raw_owned = true;
+        defer if (raw_owned) gpa.free(raw_source);
         var source_fr = source_file.reader(io, &.{});
         source_fr.size = stat.size;
-        source_fr.interface.readSliceAll(source) catch |err| switch (err) {
+        source_fr.interface.readSliceAll(raw_source) catch |err| switch (err) {
             error.ReadFailed => return source_fr.err.?,
             error.EndOfStream => return error.UnexpectedEndOfFile,
         };
 
+        const lowered = try guillotine.maybeLower(gpa, raw_source, file.getMode() == .zon, false);
+        const source: [:0]const u8 = if (lowered.owned) blk: {
+            raw_owned = false;
+            gpa.free(raw_source);
+            break :blk lowered.source;
+        } else blk: {
+            raw_owned = false;
+            break :blk raw_source;
+        };
         file.source = source;
 
         var timer = comp.startTimer();

@@ -633,6 +633,16 @@ pub fn build(b: *std.Build) !void {
     unit_tests.root_module.addOptions("build_options", exe_options);
     unit_tests_step.dependOn(&b.addRunArtifact(unit_tests).step);
 
+    const guillotine_dsl_tests_step = b.step("test-guillotine-dsl", "Run Guillotine DSL frontend, TigerStyle, and SMT verifier tests");
+    const guillotine_dsl_tests = b.addTest(.{
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("src/guillotine/root.zig"),
+            .target = b.graph.host,
+            .optimize = .debug,
+        }),
+    });
+    guillotine_dsl_tests_step.dependOn(&b.addRunArtifact(guillotine_dsl_tests).step);
+
     test_step.dependOn(tests.addStandaloneTests(
         b,
         optimize_modes,

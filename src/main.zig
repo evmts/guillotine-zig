@@ -32,6 +32,7 @@ const crash_report = @import("crash_report.zig");
 const Zcu = @import("Zcu.zig");
 const mingw = @import("libs/mingw.zig");
 const dev = @import("dev.zig");
+const guillotine = @import("guillotine/root.zig");
 const Module = @import("Module.zig");
 
 test {
@@ -87,6 +88,9 @@ const normal_usage =
     \\  run              Create executable and run immediately
     \\
     \\  ast-check        Look for simple compile errors in any set of files
+    \\  verify           Verify Guillotine DSL contracts, refinements, and theorems via SMT
+    \\  dsl-expand       Print lowered Zig source for a Guillotine DSL file
+    \\  dsl-check        Check Guillotine TigerStyle rules and DSL syntax
     \\  fmt              Reformat Zig source into canonical form
     \\  reduce           Minimize a bug report
     \\  translate-c      Convert C code to Zig code
@@ -266,6 +270,9 @@ const Cmd = enum {
     reduce,
     zen,
     @"ast-check",
+    verify,
+    @"dsl-expand",
+    @"dsl-check",
 
     help,
     @"-h",
@@ -496,6 +503,20 @@ fn mainArgs(
         .@"ast-check" => {
             dev.check(.ast_check_command);
             return cmdAstCheck(arena, io, cmd_args, environ_map);
+        },
+        .verify => {
+            const exit_code = try guillotine.cmdVerify(arena, io, cmd_args);
+            if (exit_code != 0) process.exit(exit_code);
+            return cleanExit(io);
+        },
+        .@"dsl-expand" => {
+            try guillotine.cmdDslExpand(arena, io, cmd_args);
+            return cleanExit(io);
+        },
+        .@"dsl-check" => {
+            const exit_code = try guillotine.cmdDslCheck(arena, io, cmd_args);
+            if (exit_code != 0) process.exit(exit_code);
+            return cleanExit(io);
         },
         .changelist => {
             dev.check(.changelist_command);
@@ -5651,7 +5672,8 @@ fn cmdAstCheck(arena: Allocator, io: Io, args: []const []const u8, environ_map: 
         break :mode .zig;
     };
 
-    const tree = try Ast.parse(arena, source, .{ .mode = mode });
+    const lowered = try guillotine.maybeLower(arena, source, mode == .zon, false);
+    const tree = try Ast.parse(arena, lowered.source, .{ .mode = mode });
 
     var stdout_writer = Io.File.stdout().writerStreaming(io, &stdout_buffer);
     const stdout_bw = &stdout_writer.interface;
@@ -5661,7 +5683,7 @@ fn cmdAstCheck(arena: Allocator, io: Io, args: []const []const u8, environ_map: 
 
             if (zir.hasCompileErrors()) {
                 var wip_errors: std.zig.ErrorBundle.Wip = try .init(arena);
-                try wip_errors.addZirErrorMessages(zir, tree, source, display_path);
+                try wip_errors.addZirErrorMessages(zir, tree, lowered.source, display_path);
                 var error_bundle = try wip_errors.toOwnedBundle("");
                 try error_bundle.renderToStderr(io, .{}, color);
                 if (zir.loweringFailed()) {

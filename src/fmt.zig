@@ -6,6 +6,7 @@ const process = std.process;
 const Allocator = std.mem.Allocator;
 const Color = std.zig.Color;
 const fatal = std.process.fatal;
+const guillotine = @import("guillotine/root.zig");
 
 const usage_fmt =
     \\Usage: zig fmt [file]...
@@ -116,6 +117,11 @@ pub fn run(gpa: Allocator, arena: Allocator, io: Io, args: []const []const u8) !
             fatal("unable to read stdin: {}", .{err});
         };
         defer gpa.free(source_code);
+
+        if (!force_zon and guillotine.lower.needsLowering(source_code)) {
+            if (check_flag) process.exit(0);
+            return Io.File.stdout().writeStreamingAll(io, source_code);
+        }
 
         var tree = std.zig.Ast.parse(gpa, source_code, .{
             .mode = if (force_zon) .zon else .zig,
@@ -311,6 +317,20 @@ fn fmtPathFile(
         if (mem.endsWith(u8, sub_path, ".zon")) break :mode .zon;
         break :mode .zig;
     };
+
+    if (mode == .zig and guillotine.lower.needsLowering(source_code)) {
+        if (fmt.check_ast) {
+            const lowered = try guillotine.maybeLower(gpa, source_code, false, false);
+            defer lowered.deinit(gpa);
+            var dsl_tree = try std.zig.Ast.parse(gpa, lowered.source, .{ .mode = .zig });
+            defer dsl_tree.deinit(gpa);
+            if (dsl_tree.errors.len != 0) {
+                try std.zig.printAstErrorsToStderr(gpa, io, dsl_tree, file_path, fmt.color);
+                fmt.any_error = true;
+            }
+        }
+        return;
+    }
 
     var tree = try std.zig.Ast.parse(gpa, source_code, .{ .mode = mode });
     defer tree.deinit(gpa);

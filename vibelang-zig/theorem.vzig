@@ -1,0 +1,8 @@
+line 4 "    _ = @as(bool, ops.absTwoComp(ops.absTwoComp(x)) == ops.absTwoComp(x));"
+line 5 "} }; _ = &_Thm.check; }"
+line 7 "test \"guillotine theorem: span_equiv\" { const _Thm = struct { fn check("
+line 10 ") void {"
+line 11 "    _ = @as(bool, size > 0);"
+line 12 "    _ = @as(bool, min_stack <= 1024);"
+line 14 "    _ = @as(bool, "
+line 16 "    );"

@@ -1,0 +1,10 @@
+{
+  "version":1,
+  "forms":{
+    "line": {"fields":{"n":"u16","text":"str"},"emit":"    try testing.expectEqualStrings($text, lineAt(out, $n));\n"}
+  },
+  "regions":[
+    {"form":"line","source":"vibelang-zig/contract.vzig","file":"src/guillotine/root.zig","start":684,"lines":4},
+    {"form":"line","source":"vibelang-zig/theorem.vzig","file":"src/guillotine/root.zig","start":783,"lines":8}
+  ]
+}

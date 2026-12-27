@@ -2,8 +2,8 @@
 //!
 //! The linter walks `std.zig.Tokenizer` output, so comments, string literals,
 //! multiline strings, char literals and `@"..."` identifiers never match a
-//! rule. `test` blocks are skipped. A line that contains
-//! `// @allow-tigerstyle` is exempt.
+//! rule. `test` blocks are skipped. A trailing line comment containing
+//! `// @allow-tigerstyle` exempts that line.
 
 const std = @import("std");
 const Token = std.zig.Token;
@@ -186,7 +186,15 @@ const Scanner = struct {
         }
         var line_end = start;
         while (line_end < s.source.len and s.source[line_end] != '\n') line_end += 1;
-        if (std.mem.find(u8, s.source[s.line_start..line_end], allow_marker) != null) return;
+        // The tokenizer skips ordinary line comments. Only the gap after
+        // the last token can contain one. A multiline string token may
+        // include the newline itself, leaving no gap on this line.
+        var tail = s.toks[first].end;
+        for (s.toks[first + 1 ..]) |tok| {
+            if (tok.start >= line_end) break;
+            tail = tok.end;
+        }
+        if (tail < line_end and std.mem.find(u8, s.source[tail..line_end], allow_marker) != null) return;
 
         try s.out.append(s.gpa, .{
             .start = if (after_first) s.toks[first].end else start,
@@ -201,3 +209,32 @@ const Scanner = struct {
         });
     }
 };
+
+test "quoted allow markers do not suppress findings on either side" {
+    const source =
+        \\@panic("// @allow-tigerstyle");
+        \\const @"// @allow-tigerstyle" = unreachable;
+        \\std.debug.print("escaped \" // @allow-tigerstyle", .{});
+        \\const message = if (flag) unreachable else \\// @allow-tigerstyle
+        \\;
+    ;
+    const findings = try scan(std.testing.allocator, source);
+    defer std.testing.allocator.free(findings);
+    try std.testing.expectEqual(4, findings.len);
+    for (findings, [_][]const u8{ "panic", "unreachable", "std.debug.print", "unreachable" }, 1..) |finding, rule, line| {
+        try std.testing.expectEqualStrings(rule, finding.violation.rule);
+        try std.testing.expectEqual(line, finding.violation.line);
+    }
+}
+
+test "real trailing allow comments apply only to the current line" {
+    const source = "@panic(\"// @allow-tigerstyle\"); // @allow-tigerstyle: reason\r\n" ++
+        "unreachable;\r\n" ++
+        "std.debug.assert(ok); unreachable; // @allow-tigerstyle";
+    const findings = try scan(std.testing.allocator, source);
+    defer std.testing.allocator.free(findings);
+    try std.testing.expectEqual(1, findings.len);
+    try std.testing.expectEqual(2, findings[0].violation.line);
+    try std.testing.expectEqual(1, findings[0].violation.col);
+    try std.testing.expectEqualStrings("unreachable", source[findings[0].start..findings[0].end]);
+}

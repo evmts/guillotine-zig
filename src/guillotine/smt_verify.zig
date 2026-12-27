@@ -1314,7 +1314,8 @@ fn verifyFile(gpa: Allocator, io: std.Io, path: Str, source: [:0]const u8, opts:
     var pool = std.heap.ArenaAllocator.init(gpa);
     defer pool.deinit();
     const a = pool.allocator();
-    var m = try Module.parse(a, source);
+    const expanded = try @import("project.zig").expand(a, source);
+    var m = try Module.parse(a, expanded.source);
     var out: Output = .{ .gpa = gpa, .file = path };
     errdefer {
         for (out.results.items) |r| {
@@ -2151,4 +2152,18 @@ test "pointer qualifiers and contextual field names cannot hide container obliga
     try std.testing.expectEqual(@as(usize, 1), r.results.len);
     try std.testing.expectEqualStrings("Container.visible", r.results[0].name);
     try std.testing.expectEqual(ObligationStatus.failed, r.results[0].status);
+}
+
+test "project type bound constrains proof inputs and rejects a weaker bound" {
+    try expectProofs(
+        \\pub bounded Slot = u8 <= 15;
+        \\fn fits(x: Slot) u8 ensures(|r| r < 16) { return x; }
+    , 1);
+    var bad = try verifySource(std.testing.allocator, std.testing.io, "slot.zig",
+        \\pub bounded Slot = u8 <= 16;
+        \\fn fits(x: Slot) u8 ensures(|r| r < 16) { return x; }
+    , .{ .solver = "z3" });
+    defer bad.deinit(std.testing.allocator);
+    try std.testing.expectEqual(1, bad.results.len);
+    try std.testing.expectEqual(ObligationStatus.failed, bad.results[0].status);
 }

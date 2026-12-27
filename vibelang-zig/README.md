@@ -37,3 +37,18 @@ The authored input including the manifest uses **11 more tokens**. Counts use js
 Run the fork tests for line-preserving lowering. The line checks compare expected expansion output. They do not discharge the statements inside quoted theorems.
 
 To roll back the experiment, remove `vibelang-zig.json` and this pilot directory. No project build changes are needed.
+
+## Native compiler extension
+
+This branch also runs a VibeLang Zig registry before both DSL lowering and SMT translation. The registration lives in `src/guillotine/project.zig`. The vendored `host.zig` matches the toolkit at the revision above except for its provenance comment and the standalone test import.
+
+```zig
+pub bounded Slot = u8 <= 15;
+fn fits(x: Slot) u8 ensures(|r| r < 16) { return x; }
+```
+
+The plugin translates the first line into `pub brand Slot = u8 where (value) => value <= 15;`. The existing compiler and verifier then see the same predicate. Changing 15 to 16 makes the postcondition false. The verifier test requires that counterexample.
+
+Use stock Zig 0.17.1 and Z3 on PATH. Run `zig test src/guillotine/root.zig` to exercise the compiler frontend, verifier and generated IR harness. The tests cover pure Zig, ZON, lexical boundaries, malformed bounds, line preservation and a deliberately false contract. A complete compiler bootstrap and end-to-end EVM run remain separate checks.
+
+The token table above measures the reversible test expectations only. It excludes the shared compiler host, plugin implementation and tests. The native extension is an integration experiment.

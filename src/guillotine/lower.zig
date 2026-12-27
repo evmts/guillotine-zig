@@ -22,6 +22,7 @@
 //!     when Sema reaches it.
 
 const std = @import("std");
+const project = @import("project.zig");
 const tigerstyle = @import("tigerstyle.zig");
 const Token = std.zig.Token;
 const Allocator = std.mem.Allocator;
@@ -69,7 +70,7 @@ pub fn containsDsl(source: [:0]const u8) bool {
     const mentioned = for (dsl_words) |word| {
         if (std.mem.find(u8, source, word) != null) break true;
     } else false;
-    if (!mentioned) return false;
+    if (!mentioned and !project.mentioned(source)) return false;
 
     var tokenizer = std.zig.Tokenizer.init(source);
     var prev: Token.Tag = .eof;
@@ -82,7 +83,7 @@ pub fn containsDsl(source: [:0]const u8) bool {
             const after_type = prev == .identifier or prev == .r_paren or prev == .r_brace;
             if (eql(text, "opcode") or eql(text, "fusion") or eql(text, "theorem")) {
                 if (b.tag == .identifier and c.tag == .l_paren) return true;
-            } else if (eql(text, "brand")) {
+            } else if (eql(text, "brand") or project.isTypeForm(text)) {
                 if (b.tag == .identifier and c.tag == .equal) return true;
             } else if (eql(text, "spec")) {
                 if (b.tag == .keyword_fn or b.tag == .keyword_inline) return true;
@@ -121,6 +122,16 @@ pub fn lowerWithDiagnostics(
         }
     }
 
+    // Type plugins emit the fork's existing DSL. Both AstGen and SMT use
+    // the same expansion. Diagnostic line numbers remain stable.
+    const expanded = try project.expand(gpa, current);
+    if (expanded.changes.len != 0) {
+        // Take ownership of the expanded buffer. The line map is unchanged.
+        gpa.free(expanded.changes);
+        if (current_owned) gpa.free(current);
+        current = expanded.source;
+        current_owned = true;
+    }
     if (try lowerDsl(gpa, current, diags)) |lowered| {
         if (current_owned) gpa.free(current);
         current_owned = false;

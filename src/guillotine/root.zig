@@ -1096,3 +1096,26 @@ test {
     _ = tigerstyle;
     _ = smt_verify;
 }
+
+test "project type plugin composes with stock brands and never rewrites ZON" {
+    const src =
+        \\pub bounded Slot = u8 <= 15;
+        \\pub brand Gas = u64;
+    ;
+    try testing.expect(lower.needsLowering(src));
+    const out = try lowerOk(src, &.{ "Slot", "Gas" });
+    defer out.deinit(testing.allocator);
+    const standard = try maybeLower(testing.allocator,
+        \\pub brand Slot = u8 where (value) => value <= 15;
+        \\pub brand Gas = u64;
+    , false, false);
+    defer standard.deinit(testing.allocator);
+    try testing.expectEqualStrings(standard.source, out.source);
+    const zon = try maybeLower(testing.failing_allocator, src, true, true);
+    try testing.expect(!zon.owned);
+    const ordinary = "const bounded = 2; // bounded X = u8 <= 3;";
+    try testing.expect(!lower.needsLowering(ordinary));
+    const unchanged = try maybeLower(testing.failing_allocator, ordinary, false, false);
+    try testing.expect(!unchanged.owned);
+    try testing.expectError(error.InvalidBound, maybeLower(testing.allocator, "bounded X = u8 <= 256;", false, false));
+}

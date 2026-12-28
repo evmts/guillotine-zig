@@ -43,7 +43,7 @@ pub fn cmdDslExpand(gpa: std.mem.Allocator, io: std.Io, args: []const []const u8
 }
 
 /// `args` is one or more files or directories (searched recursively for
-/// `.zig` files). Prints `file:line:col: error [rule]: message` to stderr and
+/// `.zig` files). Each directory must contain a source file. Prints `file:line:col: error [rule]: message` to stderr and
 /// returns 1 when anything was reported, else 0.
 pub fn cmdDslCheck(gpa: std.mem.Allocator, io: std.Io, args: []const []const u8) !u8 {
     var buffer: [4096]u8 = undefined;
@@ -80,11 +80,17 @@ fn checkPath(gpa: std.mem.Allocator, io: std.Io, path: []const u8, w: *std.Io.Wr
     var walker = try dir.walk(gpa);
     defer walker.deinit();
     var problems: usize = 0;
+    var found_source = false;
     while (try walker.next(io)) |entry| {
         if (entry.kind != .file or !std.mem.endsWith(u8, entry.path, ".zig")) continue;
+        found_source = true;
         const full = try std.fs.path.join(gpa, &.{ path, entry.path });
         defer gpa.free(full);
         problems += try checkFile(gpa, io, full, w);
+    }
+    if (!found_source) {
+        try w.print("{s}: error [input]: no .zig files found\n", .{path});
+        return 1;
     }
     return problems;
 }
@@ -187,8 +193,8 @@ fn expectValidZig(src: [:0]const u8) !void {
         const loc = tree.tokenLocation(0, tree.errors[0].token);
         std.debug.print( // @allow-tigerstyle: test failure diagnostics
             "parse error at line {d} col {d} ({s}) in:\n{s}\n", .{
-            loc.line + 1, loc.column + 1, @tagName(tree.errors[0].tag), src,
-        });
+                loc.line + 1, loc.column + 1, @tagName(tree.errors[0].tag), src,
+            });
         return error.TestUnexpectedParseError;
     }
     var zir = try std.zig.AstGen.generate(gpa, tree);
@@ -386,8 +392,8 @@ test "opcode form B: value block with charge_gas, tailcall and return" {
         \\
     ;
     const result = try lowerOk(src, &.{
-        "helpers.cost(top)",              "helpers.anyWide(",    "if (second == 0)",
-        "helpers.div64(@truncate(top),", "return x;",           "Local.widen(",
+        "helpers.cost(top)",             "helpers.anyWide(", "if (second == 0)",
+        "helpers.div64(@truncate(top),", "return x;",        "Local.widen(",
     });
     defer result.deinit(testing.allocator);
     const out = result.source;
@@ -676,7 +682,7 @@ test "contracts: requires, ensures and refines become a typechecked anchor on th
     ;
     const result = try lowerOk(src, &.{
         "const sum = @addWithOverflow", "const difference =", "return if (sum[1]", "return (n + 31)",
-        "return p.*;",                   "const helpers =",
+        "return p.*;",                  "const helpers =",
     });
     defer result.deinit(testing.allocator);
     const out = result.source;
@@ -771,8 +777,8 @@ test "theorem lowers to a typechecked, never-executed test" {
         \\
     ;
     const result = try lowerOk(src, &.{
-        "ops.absTwoComp(ops.absTwoComp(x))", "size: u32,",    "size > 0", "min_stack <= 1024",
-        "const span =",                     "ops.fast(size,", "const std",
+        "ops.absTwoComp(ops.absTwoComp(x))", "size: u32,",     "size > 0",  "min_stack <= 1024",
+        "const span =",                      "ops.fast(size,", "const std",
     });
     defer result.deinit(testing.allocator);
     const out = result.source;
@@ -1059,6 +1065,25 @@ test "dsl-check report format" {
     ;
     try testing.expectEqual(@as(usize, 0), try checkSource(gpa, "good.zig", good, &clean_report.writer));
     try testing.expectEqualStrings("", clean_report.written());
+}
+
+test "dsl-check rejects an empty source selection even alongside a valid directory" {
+    const gpa = testing.allocator;
+    const io = testing.io;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.createDirPath(io, "docs");
+    try tmp.dir.writeFile(io, .{ .sub_path = "docs/notes.txt", .data = "not Zig" });
+    try tmp.dir.writeFile(io, .{ .sub_path = "ok.zig", .data = "pub brand GasCost = u64;\n" });
+    const root = try std.fs.path.join(gpa, &.{ ".zig-cache", "tmp", &tmp.sub_path });
+    defer gpa.free(root);
+    const docs = try std.fs.path.join(gpa, &.{ root, "docs" });
+    defer gpa.free(docs);
+    var report: std.Io.Writer.Allocating = .init(gpa);
+    defer report.deinit();
+    try testing.expectEqual(@as(u8, 0), try dslCheck(gpa, io, &.{root}, &report.writer));
+    try testing.expectEqual(@as(u8, 1), try dslCheck(gpa, io, &.{ root, docs }, &report.writer));
+    try expectContains(report.written(), "docs: error [input]: no .zig files");
 }
 
 test "dsl-check walks directories and returns the exit code" {

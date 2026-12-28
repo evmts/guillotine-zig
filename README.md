@@ -5,6 +5,11 @@ A general-purpose programming language and toolchain for maintaining
 
 https://ziglang.org/
 
+## Guillotine DSL
+
+This fork of Zig 0.17.1 adds `zig dsl-check`, `zig dsl-expand`, and `zig verify`. See
+[Guillotine DSL](doc/guillotine-dsl.md) for the syntax, the lint rules, and the proof commands.
+
 ## Documentation
 
 If you are looking at this README file in a source tree, please refer to the

@@ -642,6 +642,21 @@ pub fn build(b: *std.Build) !void {
         }),
     });
     guillotine_dsl_tests_step.dependOn(&b.addRunArtifact(guillotine_dsl_tests).step);
+    // Runs the examples in doc/guillotine-dsl.md.
+    const guillotine_docs_tests = b.addTest(.{
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("src/guillotine/docs_test.zig"),
+            .target = b.graph.host,
+            .optimize = .debug,
+        }),
+    });
+    guillotine_docs_tests.root_module.addAnonymousImport("guillotine", .{
+        .root_source_file = b.path("src/guillotine/root.zig"),
+        .target = b.graph.host,
+        .optimize = .debug,
+    });
+    guillotine_docs_tests.root_module.addAnonymousImport("guide", .{ .root_source_file = b.path("doc/guillotine-dsl.md") });
+    guillotine_dsl_tests_step.dependOn(&b.addRunArtifact(guillotine_docs_tests).step);
 
     test_step.dependOn(tests.addStandaloneTests(
         b,

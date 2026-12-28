@@ -1,7 +1,5 @@
 {
   "doc/guillotine-dsl.md": [
-    "src/guillotine/docs_test.zig",
-    "src/guillotine/root.zig",
-    "src/guillotine/smt_verify.zig"
+    "src/guillotine/docs_test.zig"
   ]
 }
